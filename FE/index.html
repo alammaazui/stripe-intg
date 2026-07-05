@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+  <meta charset='UTF-8'>
+  <meta name='viewport' content='width=device-width, initial-scale=1.0'>
+  <title>Stripe Payment Demo</title>
+
+  <!-- Load Stripe.js from Stripe's CDN — always use this URL -->
+  <!-- NEVER host Stripe.js yourself -->
+  <script src='https://js.stripe.com/v3/'></script>
+
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: Arial, sans-serif; background: #f0f4ff; display: flex;
+           justify-content: center; align-items: center; min-height: 100vh; }
+    .container { background: white; padding: 40px; border-radius: 12px;
+                 box-shadow: 0 4px 20px rgba(0,0,0,0.1); width: 420px; }
+    h1 { color: #1a1a2e; margin-bottom: 8px; }
+    .price { color: #635bff; font-size: 2rem; font-weight: bold; margin: 16px 0; }
+    #payment-element { margin: 20px 0; }
+    button { width: 100%; padding: 14px; background: #635bff; color: white;
+             border: none; border-radius: 8px; font-size: 16px; cursor: pointer;
+             font-weight: bold; transition: background 0.2s; }
+    button:hover { background: #4c45cc; }
+    button:disabled { background: #aaa; cursor: not-allowed; }
+    #message { margin-top: 16px; padding: 12px; border-radius: 6px; display: none; }
+    #message.success { background: #d4edda; color: #155724; display: block; }
+    #message.error   { background: #f8d7da; color: #721c24; display: block; }
+    .loading { text-align: center; color: #635bff; margin: 20px 0; }
+  </style>
+</head>
+<body>
+  <div class='container'>
+    <h1>Complete Purchase</h1>
+    <div class='price'>$10.00</div>
+    <p>Premium Course Bundle</p>
+
+    <!-- Stripe injects the payment form here -->
+    <div id='payment-element'></div>
+
+    <button id='pay-button' disabled>Loading...</button>
+    <div id='message'></div>
+  </div>
+
+  <script>
+    // ─────────────────────────────────────────────────────────────
+    // STEP 1: Initialize Stripe with your publishable key
+    // ─────────────────────────────────────────────────────────────
+    let stripe, elements, paymentElement;
+
+    async function initializeStripe() {
+      // Fetch publishable key from your server
+      const configRes = await fetch('http://localhost:3000/config');
+      const { publishableKey } = await configRes.json();
+
+      // Initialize Stripe object
+      stripe = Stripe(publishableKey);
+
+      // ─────────────────────────────────────────────────────────
+      // STEP 2: Create a PaymentIntent on your server
+      // ─────────────────────────────────────────────────────────
+      const res = await fetch('http://localhost:3000/create-payment-intent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount: 1000,    // $10.00 = 1000 cents
+          currency: 'usd'
+        })
+      });
+      const { clientSecret } = await res.json();
+
+      // ─────────────────────────────────────────────────────────
+      // STEP 3: Create Stripe Elements with the client secret
+      // Elements is the secure UI kit from Stripe
+      // ─────────────────────────────────────────────────────────
+      elements = stripe.elements({ clientSecret });
+
+      // Create the payment form element
+      paymentElement = elements.create('payment');
+
+      // Inject it into the #payment-element div
+      paymentElement.mount('#payment-element');
+
+      // Enable the pay button once the form is ready
+      paymentElement.on('ready', () => {
+        const btn = document.getElementById('pay-button');
+        btn.disabled = false;
+        btn.textContent = 'Pay $10.00';
+      });
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // STEP 4: Handle payment submission
+    // ─────────────────────────────────────────────────────────────
+    document.getElementById('pay-button').addEventListener('click', async () => {
+      const btn = document.getElementById('pay-button');
+      const msg = document.getElementById('message');
+
+      // Disable button to prevent double-clicks
+      btn.disabled = true;
+      btn.textContent = 'Processing...';
+      msg.className = '';
+      msg.style.display = 'none';
+
+      // confirmPayment sends card data DIRECTLY to Stripe
+      // Your server never sees the raw card number
+      const { error } = await stripe.confirmPayment({
+        elements,
+        confirmParams: {
+          return_url: window.location.origin + '/success.html', // Redirect after 3D Secure
+        },
+        redirect: 'if_required', // Only redirect if 3D Secure is needed
+      });
+
+      if (error) {
+        // Show error to customer
+        msg.textContent = error.message;
+        msg.className = 'error';
+        btn.disabled = false;
+        btn.textContent = 'Try Again';
+      } else {
+        // Payment succeeded!
+        msg.textContent = 'Payment successful! Thank you for your purchase.';
+        msg.className = 'success';
+        btn.textContent = 'Payment Complete';
+      }
+    });
+
+    // Start the initialization
+    initializeStripe().catch(console.error);
+  </script>
+</body>
+</html>
